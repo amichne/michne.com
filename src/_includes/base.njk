@@ -25,6 +25,7 @@
         <nav class="site-nav" aria-label="Main navigation">
             <a href="/posts/" {% if section == "notes" %}aria-current="location"{% endif %}>posts</a>
             <a href="/photos/" {% if section == "photos" %}aria-current="location"{% endif %}>photos</a>
+            <a href="/work/" {% if page.url == "/work/" %}aria-current="page"{% endif %}>work</a>
             <a href="/about/" {% if section == "about" %}aria-current="location"{% endif %}>about</a>
             <button class="theme-toggle" type="button" aria-label="Use light theme" aria-pressed="true" hidden>
                 <span data-theme-label>light</span>
