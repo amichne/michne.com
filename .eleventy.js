@@ -38,6 +38,7 @@ module.exports = function (eleventyConfig) {
     eleventyConfig.addPassthroughCopy("src/images");
     eleventyConfig.addPassthroughCopy("src/photos");
     eleventyConfig.addPassthroughCopy("src/posts/semantic-ratchet");
+    eleventyConfig.addPassthroughCopy("src/posts/nobody-calls-this");
     eleventyConfig.addPassthroughCopy({".nojekyll": ".nojekyll"});
 
     // Date filter
