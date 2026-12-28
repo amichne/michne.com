@@ -5,28 +5,32 @@ date: 2026-12-26
 layout: post.njk
 tags: ["correctness", "proofs", "AI", "Kast"]
 permalink: /posts/nobody-calls-this/
+kastFigures: true
 ---
 
-Knight Capital stopped using Power Peg in 2003. Two years later, they broke it.
+Knight Capital stopped using Power Peg in 2003. Two years later, Knight broke it without noticing.
 
-Power Peg was part of Knight's order router. It split a large order into smaller ones and kept a running
-count of how many shares had traded. That's how it knew when to stop.
+Power Peg was part of Knight's order router. It divided a large order into smaller orders and kept a running
+count of the shares that had traded. The count told it when to stop.
 
-In 2005, Knight moved the code that kept count. Nobody checked whether Power Peg would still stop.
+In 2005, Knight moved the code that maintained that count. No one verified that Power Peg would still stop.
 
-In July 2012, Knight reused Power Peg's flag for a new feature.
-The router ran on eight servers. The new code made it onto seven of them.
+In July 2012, Knight reused the flag that had activated Power Peg for a new feature. The router ran on eight
+servers. Knight deployed the new code to seven of them.
 
-On August 1, the eighth server received 212 orders with that flag set. On that server, the flag still
-meant Power Peg.
+On August 1, orders with that flag reached the eighth server. On that server, the flag still activated Power
+Peg. While Knight tried to stop the damage, it removed the new code from the other seven servers, and the flag
+activated Power Peg on those servers as well.
 
-The router kept sending orders to market long after it had filled the customers' orders. In about
-45 minutes, it sent millions of orders. Knight lost over $460 million.
+Power Peg processed 212 customer orders. Without its count, it did not stop when they were filled. In about 45
+minutes, the router sent millions of orders to market. Knight lost more than $460 million.
 
-The [SEC's order](https://www.sec.gov/files/litigation/admin/2013/34-70694.pdf) describes the code Knight
+{% kastFigure "servers" %}
+
+The [SEC's order](https://www.sec.gov/files/litigation/admin/2013/34-70694.pdf) describes the code that Knight
 had stopped using nine years earlier. It was still "present and callable."
 
-You probably have a much less expensive version of this somewhere in your codebase.
+You probably have a less expensive version of this somewhere in your codebase.
 
 ```js
 // unused?
@@ -34,14 +38,16 @@ You probably have a much less expensive version of this somewhere in your codeba
 
 The question mark is the honest part. One call would settle it. What would it take to prove there isn't one?
 
-## I searched for it
+<div id="i-searched-for-it"></div>
 
-Let's play a game. You pick the tool you'd normally use to find callers. I get to see how you're going to
-look before I decide where to put the call.
+## A search for the name can miss the call
 
-If you tell me nobody calls my function and I can show you a call, I win.
+Let's play a game. You pick a way to find callers. I get to see how you look before I decide where to put the
+call.
 
-Let's start with `rg`. I'll even give the function a name long enough that you only get one hit.
+If you tell me nobody calls the function and I can show you a call, I win.
+
+Start with text search. Give the function a name distinctive enough to match only once.
 
 ```js
 // pricing.js
@@ -57,9 +63,7 @@ pricing.js
 3:export default function calculateLegacyDiscount(cart) {
 ```
 
-One match. It's the declaration.
-
-I put the call in `checkout.js`.
+The search returns one match, the declaration. I put the call in `checkout.js`.
 
 ```js
 // checkout.js
@@ -70,14 +74,16 @@ let total = cart.total;
 total -= applyPromo(cart);
 ```
 
-JavaScript lets me pick a name when I import a default export. I picked one.
+JavaScript lets an importing module choose its own name for a default export. This module chose `applyPromo`,
+so the declaration's name never appears at the call.
 
-## I updated all the callers
+<div id="i-updated-all-the-callers"></div>
 
-Delete the export and `checkout.js` won't load. You find out almost immediately where I hid the call.
+## The $100 order that costs $10
 
-The change that worries me is the one that lets checkout keep running. Say we want the function to
-return the price *after* the discount.
+Deleting the export would expose the call at once, because `checkout.js` would fail to load. The more
+dangerous change is one that leaves the program running. Suppose the function changes to return the price
+after the discount.
 
 ```js
 export default function calculateLegacyDiscount(cart) {
@@ -85,135 +91,150 @@ export default function calculateLegacyDiscount(cart) {
 }
 ```
 
-Of course, we'd have to update all the callers. Fortunately, we don't have any.
+If the function has no callers, no call site needs an update. `checkout.js` still passes a cart and receives a
+number. A type checker raises no objection unless the discount and the price [have distinct
+types](https://www.michne.com/posts/semantic-ratchet/).
 
-Checkout still passes in a cart and gets a number back. A type checker won't object unless we
-[give the discount and the price distinct types](/posts/semantic-ratchet/).
+Checkout previously subtracted a $10 discount from $100. It now subtracts the $90 price, and the $100 order
+costs $10.
 
-Checkout used to subtract a $10 discount from $100. Now it subtracts the $90 price.
+Suppose I write "updated all four callers" in a pull request. You can see four changes in the diff and verify
+each one. Where in the diff would you look for evidence that there isn't a fifth?
 
-Our $100 order costs $10.
+<div id="its-right-98-of-the-time"></div>
 
-Now suppose I write "updated all four callers" in a pull request. You can see all four changes in the diff.
+## What does 98.4% buy you?
 
-How do you review the part where I told you there wasn't a fifth?
+I picked the name `applyPromo` to make a search fail. How often does that happen without my help?
 
-## It's right 98% of the time
+I looked at 673 functions declared in the core module of [http4k](https://github.com/http4k/http4k). I sampled
+them in four groups: functions with no calls, with one to five, with six or more, and functions whose name at
+least three declarations share.
 
-I wrote both halves of that example. How often would a search miss a call in a project I didn't write?
+For each function, I added `@Deprecated`, ran the build, and recorded the lines where the compiler warned
+about calls to it. I counted each file and line once per function, and I excluded imports and callable
+references such as `::refund`. I then [compared those lines with a whole-word search for the function's
+name](https://github.com/amichne/kast/blob/b26b268fa159cfe8abebf4be05195aa28242d1b6/experiments/answer-truth/compiler-oracle.md#text-search-finds-a-different-set-on-two-cases-of-three).
+I left imports and the declaration line out of the search results.
 
-I tried it on 673 functions in [http4k](https://github.com/http4k/http4k). For each function, I added
-`@Deprecated`, ran the build, and recorded the lines where the compiler warned about calls to it.
-Then I [compared those lines with a whole-word search for the function's name](https://github.com/amichne/kast/blob/1fb6a1a8f37fcf65d066b7b1ddb231cba61ba225/experiments/answer-truth/compiler-oracle.md#text-search-finds-a-different-set-on-two-cases-of-three).
+Across 14 modules, the search found 2,822 of the 2,868 lines that the compiler flagged, or 98.4%.
 
-Across 14 modules, the search found 2,822 of the 2,868 lines the compiler flagged. That's a little over 98%.
+But when I change one function, I want to know whether I have its whole list of callers and nothing else. The
+search got that right for **227 of the 673 functions**, about one third.
 
-But I'm usually changing one function at a time. How often did I get exactly the right list for *that function*?
+The groups differ sharply. The search was exact for 1 of the 238 functions whose name three or more
+declarations share, and for 226 of the other 435.
 
-**227 times out of 673.** About a third.
+Most of the errors were extra matches. The search returned 28,415 lines that were not calls to the function in
+question, 91% of everything it returned. They include comments, strings and calls to unrelated functions with
+the same name.
 
-Most of the trouble was extra matches. The search gave me 28,415 lines I didn't need, including comments
-and calls to unrelated functions with the same name.
+{% kastFigure "search" %}
 
-Suppose I read all 28,415 and correctly crossed out every one. I'd still be missing 46 lines across
-11 functions. Here's one of them.
+Extra matches can be removed by inspection. Missing matches cannot. A reader who examined all 28,415 extra
+lines and correctly rejected every one would still lack 46 lines across 11 functions. This is one of them.
 
 ```kotlin
 store[target]
 ```
 
-I was searching for `get`. In Kotlin, square brackets are another way to write a call to a function
-named `get`. The name isn't on the line.
+The search was for `get`. In Kotlin, square brackets are another way to write a call to a function named
+`get`, and the name does not appear on the line.
 
-You can check every line you were given and never learn about the line you weren't.
+Inspection can reject every line a search returns. It cannot recover a line that the search never returned.
 
-## That code never runs
+<div id="that-code-never-runs"></div>
 
-So far you've been looking for calls in the source. Let's make the game harder for a minute.
-Can you tell me whether a call will ever *run*?
+## Will this call ever run?
 
-I'll give you as much time as you need. Your tool takes a program and the name of a function.
-It has to answer for every program, and it has to be right every time.
+The question so far has concerned calls in the source. A stronger question asks whether a call will ever
+*run*.
 
-I have one other requirement. I'd like to be able to import it.
+Take a deterministic program with a fixed input. Give it no clock, no network and no randomness. Allow the
+analysis unlimited time. Require only that it terminate and give the correct answer, yes or no, for every
+program and input.
 
-```js
-// contrary.js
-import { neverCalled } from "your-perfect-tool";
+Consider the following program, in pseudocode.
 
-function launch() {
-  console.log("launched");
-}
-
-if (neverCalled("contrary.js", "launch")) {
-  launch();
-}
+```text
+simulate(program, input)
+launch()
 ```
 
-What should `neverCalled` return?
+`simulate` runs the given program on the given input, one instruction at a time, in isolation, with as much
+memory as it requires. It returns exactly when that program halts. If the program runs forever, so does
+`simulate`.
 
-If it returns `true`, it just told me nobody calls `launch`. So I call it.
+Does execution reach line two?
 
-If it returns `false`, it says `launch` gets called. I skip the call and the program exits.
+An answer of yes asserts that the given program halts on that input. An answer of no asserts that it runs
+forever. Line one may hold any program and any input. An analysis that always answered correctly would
+therefore solve the [halting problem](https://plato.stanford.edu/entries/computability/). Turing showed that
+no algorithm can. Geoffrey Pullum [gives the proof in verse](https://pullum.ppls.ed.ac.uk/loopsnoop.html).
 
-Both answers are wrong. So the tool I asked for can't exist. That's a proof by contradiction,
-and it takes one `if`.
+This result rules out only an analysis that always terminates and is always correct. An analysis that
+sometimes answers "unknown" remains possible.
 
-It's the trick behind the proof that the [halting problem](https://plato.stanford.edu/entries/computability/)
-is undecidable, which goes back to Alan Turing in 1936. Geoffrey Pullum [does it in verse](https://pullum.ppls.ed.ac.uk/loopsnoop.html).
+Now suppose I add a required argument to `launch`. Which line do you have to check?
 
-So no tool can tell you, for every program, that a function never runs. You never needed that answer.
+Line two. Answering requires no knowledge of the program on line one.
 
-Say I'm changing the signature of `launch`. Which line should I check?
+That’s the question I ask in code review. Which calls in the source resolve to the declaration I changed? For
+a direct call such as `applyPromo(cart)`, resolution follows the import back to `pricing.js`. In a statically
+typed language, the compiler has already resolved every direct call in a program that compiles, and an
+analysis can ask it for the result.
 
-You can point straight to `launch();` inside the `if`. You managed that without solving the halting problem.
-
-That's the question I want answered in a code review. Which calls in the source resolve to the
-declaration I'm changing? For a direct call like `applyPromo(cart)`, we can follow the import all the
-way back to `pricing.js`.
-
-Sometimes the trail goes cold.
+Resolution can still fail.
 
 ```js
 handlers["on" + event.type](event);
 ```
 
-Suppose a plugin fills in `handlers` at startup. "I can't tell without the registration code" is a good
-answer. Now I know where to look next.
+Suppose a plugin fills in `handlers` at startup. The correct answer is that the target cannot be determined
+without the registration code. That answer is useful, because it identifies where to look next.
 
-## I checked every file
+<div id="i-checked-every-file"></div>
 
-Let's stick to direct calls. Your tool reads 4,000 files and tells me nobody calls my function.
+## The 4,001st file
 
-There are 4,001 files.
+Consider only direct calls. Suppose the project contains 4,001 files. The analysis examines 4,000 of them and
+reports that nothing calls the function.
 
-Maybe your parser couldn't read the last one. Maybe it's in a module you didn't import.
-Either way, I can legally call my function from that file, and you know nothing about its contents.
+The analysis may know something about the remaining file from another source. It may hold a current index of
+that file's calls, or the build may place the file in a module that cannot see the function. Either fact
+justifies skipping the file. The case of interest is a file that *can* call the function and about which the
+analysis has no information.
 
-I put the call there.
+I'll play the adversary again. I make two copies of the project. In one, I put a call in the file you skipped.
 
-<figure class="ratchet-figure">
-  <img src="/posts/nobody-calls-this/unopened-file.svg" width="480" height="470" alt="The tool reads the same files in two programs. The one file it skips is empty in the first program and contains a call in the second. It reports no calls in either program.">
-  <figcaption>Two programs, one answer. The tool is right about the first by luck.</figcaption>
-</figure>
+{% kastFigure "files" %}
 
-I can add the call, remove it, and put it back between runs. As far as your tool is concerned,
-I haven't changed a byte.
+In one copy, the unexamined file is empty. In the other, it holds the only call in the project. Both copies
+build. Everything the analysis observed is identical. Run with the same settings, including the same random
+choices, the analysis must return the same answer for both.
 
-This is an *adversary argument*. It's the same argument that shows you can't find the largest number
-in an unsorted list without looking at every number. Tell me which one you skipped. I'll make it the largest.
+"Nothing calls it" is wrong for one copy. "Something calls it" is wrong for the other. "That file was not
+checked" is correct for both.
 
-Your tool can skip a whole module if the build tells you that module can't see my function.
-What I want to know is why it was safe to skip the file I picked.
+This is an *adversary argument*. The same technique shows that finding the largest number in an unsorted list
+requires examining every number: whichever number the algorithm skips, the adversary makes it the largest.
 
-And if you publish a library, I can put the call on somebody else's laptop.
+If you publish a library, file 4,001 might be on my machine.
 
-## As far as I can tell
+<div id="as-far-as-i-can-tell"></div>
 
-First we agree on the rules. I can put a direct call anywhere in this revision of the project.
-Code outside the project is out of bounds.
+## An empty second list makes the first list exact
 
-Let's play the last round in Kotlin, on a shop small enough to read in one sitting.
+A proof requires a fixed object. Fix one declaration, the source files in scope, and the build that gives
+those files their meaning. Hold the source, generated code, dependencies, and compiler settings constant for
+the duration of one search.
+
+**Definition.** A *direct call* is a call in that source that the compiler resolves to the chosen declaration.
+This includes `store[target]` when the chosen declaration is the corresponding `get`. A call through an
+interface counts for the interface member to which it resolves. Which implementation runs is a separate
+question.
+
+The rest of the argument uses a Kotlin example small enough to read in full.
 
 ```kotlin
 // Pricing.kt
@@ -226,7 +247,7 @@ class Pricing {
 }
 ```
 
-You're looking for calls to `discount`. Two other lines in the shop have that name on them.
+The target is `Pricing.discount(Cart)`. Two lines are candidates.
 
 ```kotlin
 // Refunds.kt, line 8
@@ -236,48 +257,95 @@ cart.total - refunds.discount(cart)
 cart.total - rules().discount(cart)
 ```
 
-Keep two lists. The first is for the calls you found. The second is for what you couldn't settle.
+The analysis keeps two lists. The first holds the calls it can confirm. The second holds the questions it
+cannot answer.
 
-Start with `Refunds.kt`. `refunds` is a `Refunds`, and that class has a `discount` of its own.
-The call resolves to a different function. You can rule it out, and it goes on neither list.
+In `Refunds.kt`, `refunds` has the type `Refunds`, which declares a `discount` of its own. The call resolves
+to a different function. The analysis discards it, and it appears on neither list.
 
-Now `Checkout.kt`. What does `rules()` return? The build generates that function, and nobody has run the build.
-If it returns a `Pricing`, this is my call. If it returns a `Refunds`, it isn't. You can't settle it,
-so it goes on the second list.
+In `Checkout.kt`, the return type of `rules()` is unknown, because the build generates that function and the
+build has not run. If `rules()` returns a `Pricing`, the line calls the target. If it returns a `Refunds`, the
+line does not. The analysis cannot decide, so the candidate goes on the second list.
 
-Every other call in the shop resolves to some other function.
+The analysis now holds no confirmed calls and one open question.
 
-Now you've accounted for *every place I could put a call*. Suppose I still kept a call off your first list.
-Where did it go?
+{% kastFigure "proof" %}
 
-You couldn't have ruled it out correctly. It's a call to my function. So it has to be on your second list.
+### Two obligations make the first list exact
 
-If the second list is empty, the first one is complete. If they're both empty, you win.
-Nobody in this revision of the project calls my function directly.
+An empty second list is not sufficient on its own. Any tool can return two empty lists without reading the
+repository. Exactness requires the analysis to meet two obligations.
 
-This round, your first list is empty and your second has one line on it. You haven't won.
-You do know which line to read.
+**Coverage.** Every expression in scope that could call the target becomes a candidate, in every syntax that
+can express the call. That includes brackets, operators and `invoke`, where the name does not appear. The
+analysis may skip a file only if it shows that the file cannot contain such an expression, or if a current
+index yields the same candidates for it. A file that it cannot account for in either way goes on the second
+list. The lack of a line number does not permit the analysis to leave the file out.
 
-People say "as far as I can tell." The second list says how far that is.
+**Decision.** The analysis must give each candidate exactly one of three dispositions.
 
-## No results found
+1. Confirm it and put it on the first list. This requires knowing that it resolves to the target.
+2. Discard it. This requires knowing that it cannot resolve to the target.
+3. Leave it open and put it on the second list. This is required whenever the analysis cannot decide, including when the obstacle lies in another file.
 
-Ask the same question about `coupon`. Nothing in the shop calls it, and nothing is in doubt. Both lists are empty.
+**Claim.** If the analysis meets both obligations and the second list is empty, the first list contains every
+direct call in scope and nothing else.
 
-Now suppose your tool only prints the first list. For `coupon` it prints nothing. For `discount` it prints nothing.
+*Proof.* Every call on the first list resolves to the target. The decision obligation requires it.
 
-One of those answers lets me delete a function. The other is waiting on line 4 of `Checkout.kt`.
-Your tool knew which line. Now I have to find it all over again.
+Suppose a direct call to the target is absent from the first list. The analysis must have accounted for the
+file containing that call. Otherwise the file would be on the second list, which is empty. The coverage
+obligation therefore made the call a candidate, and the decision obligation required one of three
+dispositions. Discarding it would have been incorrect, because it resolves to the target. Leaving it open
+would have put it on the second list, which is empty. The call is therefore on the first list, which
+contradicts the assumption. ∎
 
-It gets worse. Say I want every function in the shop with no calls. I start with all the functions and
-subtract the ones your tool found calls to.
+**Corollary.** If both lists are empty, no source in scope calls the target directly.
 
-By leaving `discount` *off* the list of functions with calls, you've just put it *on* the list of
-functions with none.
+The claim is conditional on the analysis meeting its obligations. An index that misses the brackets in
+`store[target]` violates coverage. Mistaking `Refunds.discount` for `Pricing.discount` violates decision.
+Printing the word *complete* repairs neither.
 
-[Kast](https://kast.michne.com) is the tool I built to print both lists. It uses the compiler to resolve calls
-in Kotlin and Java, and [version 1.0.0](https://github.com/amichne/kast/releases/tag/v1.0.0) is out.
-Here's what it says about the shop, trimmed to the lines that matter.
+In the example, `Checkout.kt` remains on the second list. The analysis can point to line 4 and say exactly
+what’s missing. What does `rules()` return?
+
+People qualify a claim with "as far as I can tell." The second list states how far that is.
+
+<div id="no-results-found"></div>
+
+## Two ways to get zero
+
+Ask the same question about `Pricing.coupon`. Every other line in the example has been ruled out. Whatever
+type `rules()` returns, `rules().discount(cart)` cannot be a direct call to `coupon`. Both lists for `coupon`
+are empty.
+
+A tool that prints only the first list prints nothing for `coupon` and nothing for `discount`. The two outputs
+are identical. Only the output for `coupon` supports the conclusion that the example contains no direct calls.
+The answer for `discount` depends on line 4 of `Checkout.kt`. The tool knew that line and did not report it,
+so the reader must find it again.
+
+Even the complete answer for `coupon` does not, by itself, justify deleting the method. A use that is not a
+direct call can still depend on it.
+
+```kotlin
+val applyCoupon = pricing::coupon
+```
+
+If the method were deleted, that line would not compile. Before deleting a function, one should also [check
+callable references and calls through
+interfaces](https://kast.michne.com/find-uses#before-you-delete-a-function). A framework can look up a method
+by name at runtime, and a published method can be called from a project outside the analyzed build.
+
+Return to the example without that reference, and suppose the goal is a list of every function with no direct
+calls. The natural computation starts with all functions and subtracts those with confirmed calls.
+
+Because `discount` has no *confirmed* call, the computation does not subtract it, and `discount` appears in
+the result as a function with *no* calls. Subtract too few functions and the ones you missed look unused. For
+this reason, [Kast refuses to subtract an incomplete set](https://kast.michne.com/queries#combine-results).
+
+I built [Kast](https://kast.michne.com/) to report both lists. The following output comes from the example run
+with [version 1.0.0](https://github.com/amichne/kast/releases/tag/v1.0.0), trimmed to the relevant lines.
+`kast uses` reports source uses. In this example, every use of the two methods is a direct call.
 
 ```console
 $ kast uses --name coupon --file src/main/kotlin/shop/Pricing.kt
@@ -288,13 +356,14 @@ Not complete: 0 rows are proven, and more can exist in:
 - src/main/kotlin/shop/Checkout.kt@71-79: UNRESOLVED_TARGET.
 ```
 
-Both counts are zero. Only the first one lets me say "no uses."
+Both counts are zero. Only the first supports the conclusion that this source contains no uses.
 
-Characters 71 to 79 of `Checkout.kt` are the word `discount` on line 4. Kast couldn't resolve `rules()`,
-so it couldn't say whose `discount` that is.
+The reported range identifies `discount` on line 4 of `Checkout.kt`. Kast could not resolve `rules()`, so it
+could not determine which `discount` that line calls.
 
-So I run the build, which writes `rules()`. Kast sees a source folder it hasn't read and refuses to answer
-until it has. Then I ask again.
+Running the build generates `rules()`. `Checkout.kt` is unchanged, but the program under analysis has changed,
+because the generated code is part of the source that was held fixed. The question must be asked again with
+the generated file in the project.
 
 ```console
 $ kast uses --name discount --file src/main/kotlin/shop/Pricing.kt
@@ -302,79 +371,113 @@ Uses: complete, 1 use:
 - src/main/kotlin/shop/Checkout.kt: 4
 ```
 
-`rules()` returns a `Pricing`. That's my call, and now I can say it's the only one.
+`rules()` returns a `Pricing`. The line calls the target, and the complete answer establishes that it is the
+only such call.
 
-Kast also [refuses to subtract an incomplete set](https://kast.michne.com/queries#combine-results).
+<div id="it-works-on-my-machine"></div>
 
-## It works on my machine
+## How the 673 answers held up
 
-I went back to http4k and asked Kast for the call sites of each of those 673 functions.
-I compared the results with the same compiler warnings across the same 14 modules.
+I returned to http4k and asked [Kast
+1.0.2](https://github.com/amichne/kast/blob/b26b268fa159cfe8abebf4be05195aa28242d1b6/experiments/answer-truth/compiler-oracle.md#results-on-kast-102-28-december-2026)
+for the call sites of each of the 673 functions. I compared the results with the same compiler warnings across
+the same 14 modules.
 
-On the first run, Kast left 22 answers open. One was a function named `remove`, in a class
-declared inside a test function. The other 21 each pointed me to a call Kast couldn't resolve.
+In a checkout without the code that http4k's build generates, Kast left 21 answers open. Each one identified a
+call in http4k's `connect` or `ai` modules that Kast could not resolve.
 
-It was `rules()` all over again. I'd skipped the build step that generates part of http4k's source. When I generated the code and
-[ran the same queries again](https://github.com/amichne/kast/blob/1fb6a1a8f37fcf65d066b7b1ddb231cba61ba225/experiments/answer-truth/compiler-oracle.md#where-kast-declines),
-all 21 came back complete.
+The cause was the same as with `rules()`. The calls went to functions that the build generates, and the build
+had not run. Once the generated code was present, [all 21 answers were
+complete](https://github.com/amichne/kast/blob/b26b268fa159cfe8abebf4be05195aa28242d1b6/experiments/answer-truth/compiler-oracle.md#where-kast-declines).
 
-That was my 4,001st file. This time the tool told me about it.
+The generated code played the part of the 4,001st file. In this case, the tool reported it.
 
-That left just `remove`. Kast marked 672 of the 673 answers complete. All 672 matched the compiler line for line.
+In that checkout, Kast marked all 673 answers complete, and all 673 matched the compiler line for line inside
+the 14 modules that the compiler built. Uses that Kast reported in other modules, including the `connect` and
+`ai` calls behind the 21 open answers, were not graded.
 
-<figure class="ratchet-figure">
-  <img src="/posts/nobody-calls-this/exam.svg" width="480" height="520" alt="Two grids of 673 squares, one per function. Text search matched the compiler exactly for 227 functions and differed for 446. Kast matched exactly for 672 and marked one answer incomplete.">
-  <figcaption>I needed the compiler to tell me which 446 search results differed. Kast told me which answer it couldn't complete.</figcaption>
-</figure>
+{% kastFigure "accuracy" %}
 
-Even 672 matches can't prove that Kast will get the next one right. [Dijkstra](https://www.cs.utexas.edu/~EWD/transcriptions/EWD02xx/EWD249/EWD249.html)
-wrote the line for that in 1970.
+Text search gave me no warning about any of the 446 lists it got wrong. I needed the compiler to tell me which
+ones they were.
+
+This comparison has a limit. Kast and the compiler warnings share Kotlin's front end. If the front end
+resolves a call to the wrong function, the two can agree on the wrong answer.
+
+In `core/core`, I also [checked the calls in the compiled
+bytecode](https://github.com/amichne/kast/blob/b26b268fa159cfe8abebf4be05195aa28242d1b6/experiments/answer-truth/compiler-oracle.md#the-bytecode-oracle-agrees-with-the-compiler-everywhere).
+The two sets of locations agreed for all 673 functions in that module. This check confirms where the calls
+are. The same compiler still chose which function each call targets.
+
+The bytecode check has a second limitation. In earlier runs, when the bytecode reader disagreed with Kast and
+the source showed the reader was wrong, I corrected the reader. An error they share would stay hidden.
+
+Zero wrong answers among 673 complete ones gives a one-sided 95% upper bound of 0.44% on the rate of wrong
+complete answers, for functions sampled this way. Agreement on 673 answers nevertheless cannot prove that Kast
+will answer the next question correctly.
+[Dijkstra](https://www.cs.utexas.edu/~EWD/transcriptions/EWD02xx/EWD249/EWD249.html) stated this limit in
+1970.
 
 > Program testing can be used to show the presence of bugs, but never to show their absence!
 
-## The agent will catch it
+<div id="the-agent-will-catch-it"></div>
 
-You might look at my diff and ask why I didn't touch checkout. You spent half of last spring working on it.
+## Will the agent catch it?
 
-An agent doesn't have last spring. What if I give it the list?
+A reviewer who knows the codebase may ask why a change leaves checkout untouched. An agent has no such
+history. The question is whether a list of unchanged uses can supply it.
 
-I [asked GPT-6.1 Terra to review 44 changes to http4k](https://github.com/amichne/kast/tree/1fb6a1a8f37fcf65d066b7b1ddb231cba61ba225/experiments/answer-truth#gate-d).
-In each case I left one call in another file unchanged. The code compiled. That call would throw
-when it ran.
+I [asked GPT-6.1 Terra to review 44 changes to
+http4k](https://github.com/amichne/kast/tree/b26b268fa159cfe8abebf4be05195aa28242d1b6/experiments/answer-truth#gate-d).
+Each change left one call in another file unmodified. The new parameter had a default value that throws, so
+omitting the argument remained legal Kotlin. A review succeeded only if it identified the unmodified call, or
+named the function that makes it along with that function's class or file.
 
-With the diff and its own search, Terra identified the broken call in 23 of the 44 cases.
-When I also gave it Kast's report of the uses I'd left unchanged, it found 33.
+One change, in the [`urlEncoded`
+example](https://github.com/amichne/kast/blob/b26b268fa159cfe8abebf4be05195aa28242d1b6/experiments/answer-truth/README.md#L247-L248),
+also broke a second declaration, and that edit did not compile. It remains one of the 44 cases.
 
-In all 11 cases Terra missed, the broken call was right there in the report.
+The reports in Terra's runs came from a development build of Kast that predates version 1.0. In an earlier run
+on the same 44 changes, each review that missed the call said that existing calls could now throw, without
+naming the call. I therefore wrote [one
+instruction](https://github.com/amichne/kast/blob/b26b268fa159cfe8abebf4be05195aa28242d1b6/experiments/answer-truth/gate-d-preregistration-d5.md)
+to follow the report.
 
-So I kept the report and [added one request](https://github.com/amichne/kast/blob/1fb6a1a8f37fcf65d066b7b1ddb231cba61ba225/experiments/answer-truth/gate-d-preregistration-d5.md).
+> Check every use listed above against the change. Report each use that the change breaks as its own finding, at that use's file and line.
 
-> Check every use listed above against the change. Report each use that the change breaks as its own
-> finding, at that use's file and line.
+A later run, registered before it started, compared the conditions side by side. Given the diff and its own
+search, Terra identified the broken call in 23 of the 44 cases. Given Kast's report as well, it identified 33.
+In each of the 11 cases it missed, the broken call appeared in the report. Given the report and the
+instruction, it identified all 44.
 
-This time Terra identified the broken call in all 44 cases. Haiku 5.5 found 39 on its own and all 44
-with the report alone.
+Because I wrote the instruction after seeing these 44 cases, they are not an independent test of it.
 
-## Nobody calls this
+Haiku 5.5 reviewed the same changes in three runs, the last with Kast 1.0.2. It identified the broken call in
+39 to 43 cases without the report, in 43 or 44 with the report, and in all 44 each time with the report and
+the instruction.
 
-Back in `pricing.js`, I'd remove the comment and keep the function. `checkout.js` calls it on line 6.
+<div id="nobody-calls-this"></div>
 
-If you couldn't read `checkout.js`, tell me that. I can go read one file. With `// unused?` I have to
-start the search all over again.
+## Where did you stop looking?
 
-That's what I want from the person who updated all four callers. If you can't rule out a fifth,
-tell me where I still need to look.
+Return to `pricing.js`. Keep the function. Delete the comment. `checkout.js` calls it on line 6.
 
-There's one more way I could have won our game.
+An analysis that could not read `checkout.js` should report that fact. Reading one named file is inexpensive.
+The comment `// unused?` names no file, so the search must begin again.
 
-I could have given you the exact source Knight intended to deploy. You could have accounted for every
-file and proved, correctly, that the new router didn't contain Power Peg.
+The same standard applies to a pull request that reports four updated callers. If it cannot rule out a fifth,
+it should state where the search did not reach.
 
-The eighth server was running the old one.
+One further move remains available to the adversary.
+
+Suppose the reviewer had received the exact source that Knight intended to deploy. An analysis could have
+accounted for every file and proved, correctly, that the new router did not contain Power Peg.
+
+The eighth server was running the old router.
 
 ## Further reading
 
 - Securities and Exchange Commission, [In the Matter of Knight Capital Americas LLC](https://www.sec.gov/files/litigation/admin/2013/34-70694.pdf), 2013.
 - Geoffrey K. Pullum, [Scooping the Loop Snooper](https://pullum.ppls.ed.ac.uk/loopsnoop.html). The proof by contradiction, in verse.
-- Edsger W. Dijkstra, [Notes on Structured Programming](https://www.cs.utexas.edu/~EWD/transcriptions/EWD02xx/EWD249/EWD249.html), 1970, on what testing can tell you about the absence of bugs.
-- Alexis King, [Parse, don't validate](https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/), on preserving what your program already knows.
+- Edsger W. Dijkstra, [Notes on Structured Programming](https://www.cs.utexas.edu/~EWD/transcriptions/EWD02xx/EWD249/EWD249.html), 1970, on what testing can establish about the absence of bugs.
+- Alexis King, [Parse, don't validate](https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/), on preserving what a program already knows.

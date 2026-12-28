@@ -4,6 +4,7 @@ const syntaxHighlight = require("@11ty/eleventy-plugin-syntaxhighlight");
 const markdownIt = require("markdown-it");
 const markdownItAnchor = require("markdown-it-anchor");
 const pluginTOC = require("eleventy-plugin-toc");
+const kastFigures = require("./lib/kast-figures");
 
 async function imageShortcode(src, alt, sizes = "100vw") {
     const metadata = await Image(src, {
@@ -24,6 +25,11 @@ async function imageShortcode(src, alt, sizes = "100vw") {
 }
 
 module.exports = function (eleventyConfig) {
+    eleventyConfig.addShortcode("kastFigure", name => {
+        // Keep each figure in one HTML block when Markdown processes the post.
+        return kastFigures[name]().replace(/\n\s*/g, "");
+    });
+
     // Plugins
     eleventyConfig.addPlugin(syntaxHighlight);
     eleventyConfig.addPlugin(pluginTOC, {
