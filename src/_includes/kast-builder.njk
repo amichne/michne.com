@@ -1,0 +1,18 @@
+<figure class="kast-figure kb" id="builder" hidden>
+  <figcaption>Orders and payments</figcaption>
+  <div id="asks" role="group" aria-label="Example questions"></div>
+  <ol id="stack" aria-label="Choose a step to edit it and see its result"></ol>
+  <div id="add" class="kb-row"></div>
+  <div id="ans" aria-live="polite" aria-atomic="true"></div>
+  <div class="kb-chart">
+    <svg id="g" role="img" aria-label="Example call graph"></svg>
+    <div id="cap" aria-live="polite"></div>
+  </div>
+  <div id="shelf" class="kb-row" role="group" aria-label="Saved sets"></div>
+  <label class="kb-gap"><input type="checkbox" id="gap"><span>Make repricesOrder a Java test. Kast can’t read its outgoing calls.</span></label>
+  <details class="kb-commands"><summary>Show the Bash commands</summary>
+    <pre class="language-bash" tabindex="0"><code id="code"></code></pre>
+  </details>
+  <div class="k-note">This example runs in your browser on 15 made-up functions. It never runs Kast. Arrows point from callers to callees. Green marks the selected step’s result. A dashed red outline marks a function it removed. Changing the test language reruns the saved queries in this demo.</div>
+</figure>
+<noscript><p>The interactive graph needs JavaScript. The example starts with charge, finds four callers, keeps two that also call refund and removes the one with a direct test. That leaves exchangeItem.</p></noscript>
